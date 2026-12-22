@@ -1,0 +1,124 @@
+#!/usr/bin/env zsh
+#
+# localsend — run localsend-cli's normal receiving UI for one folder.
+
+set -u
+
+prog=${0:t}
+
+usage() {
+  print -r -- "Usage: $prog receive [--alias <name>] <folder>"
+  print -r -- ""
+  print -r -- "Starts localsend-cli with incoming files saved to <folder>."
+  print -r -- ""
+  print -r -- "Options:"
+  print -r -- "  --alias <name>  Device name shown to other devices"
+  print -r -- "                  (default: \$LOCALSEND_ALIAS, else Jay's MacBook)"
+  print -r -- "  -h, --help      Show this help"
+}
+
+fail() {
+  print -ru2 -- "$prog: $*"
+  exit 64
+}
+
+fail_usage() {
+  print -ru2 -- "$prog: $*"
+  usage >&2
+  exit 64
+}
+
+if (( $# == 0 )); then
+  usage >&2
+  exit 64
+fi
+
+if [[ $1 == -h || $1 == --help ]]; then
+  usage
+  exit 0
+fi
+
+if [[ $1 != receive ]]; then
+  print -ru2 -- "$prog: unknown command: $1"
+  usage >&2
+  exit 64
+fi
+shift
+
+typeset -a positional
+alias_value=
+alias_set=0
+
+while (( $# )); do
+  case $1 in
+    --alias)
+      if (( $# < 2 )); then
+        fail_usage "--alias requires a value"
+      fi
+      alias_value=$2
+      alias_set=1
+      shift 2
+      ;;
+    --alias=*)
+      alias_value=${1#--alias=}
+      alias_set=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      positional+=("$@")
+      break
+      ;;
+    -*)
+      fail_usage "unknown option: $1"
+      ;;
+    *)
+      positional+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if (( ${#positional} == 0 )); then
+  fail_usage "missing folder"
+fi
+if (( ${#positional} > 1 )); then
+  fail_usage "expected one folder, got ${#positional}"
+fi
+
+folder=${positional[1]}
+
+if [[ ! -d $folder ]]; then
+  print -ru2 -- "$prog: not a directory: $folder"
+  exit 66
+fi
+if [[ ! -w $folder ]]; then
+  print -ru2 -- "$prog: directory is not writable: $folder"
+  exit 66
+fi
+
+# :A makes the path absolute and resolves symlinks; the CLI has to save here
+# regardless of its working directory.
+resolved=${folder:A}
+
+if (( alias_set )); then
+  if [[ -z $alias_value ]]; then
+    fail_usage "--alias must not be empty"
+  fi
+  export LOCALSEND_ALIAS=$alias_value
+elif [[ -z ${LOCALSEND_ALIAS:-} ]]; then
+  export LOCALSEND_ALIAS="Jay's MacBook"
+fi
+
+export LOCALSEND_DESTINATION=$resolved
+
+if (( ! $+commands[localsend-cli] )); then
+  print -ru2 -- "$prog: localsend-cli was not found in PATH"
+  exit 127
+fi
+
+exec localsend-cli
